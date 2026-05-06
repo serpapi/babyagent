@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.13"
 dependencies = [
     "pydantic>=2",
+    "serpapi>=1.0.2",
 ]
 
 [project.optional-dependencies]
@@ -13,10 +14,14 @@ anthropic = [
 openai = [
     "openai>=2.8.0",
 ]
+ollama = [
+    "ollama>=0.6.0",
+]
 
 [dependency-groups]
 scripts = [
     "anthropic>=0.66.0",
+    "ollama>=0.6.0",
     "openai>=2.8.0",
     "python-dotenv>=1.2.2",
     "requests>=2.32.0",
