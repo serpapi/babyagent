@@ -8,6 +8,7 @@ from babyagent.dataclasses import (
     ToolResult,
     UserMessage,
 )
+from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ class Agent:
         model: ModelBase,
         system_prompt: str | None = None,
         tools: list[Callable[..., Any]] | None = None,
+        remote_mcp_servers: list[RemoteMCPServer] | None = None,
         max_tool_rounds: int = 8,
     ):
         """Initialize an agent.
@@ -30,11 +32,13 @@ class Agent:
             model: Model provider used to generate responses.
             system_prompt: Optional system instruction sent with each model call.
             tools: Decorated tool functions available to the model.
+            remote_mcp_servers: Remote MCP servers available to the model.
             max_tool_rounds: Maximum number of tool-call rounds before failing.
         """
         self.model = model
         self.system_prompt = system_prompt
         self.tools = [function.babyagent_tool for function in tools or []]
+        self.remote_mcp_servers = remote_mcp_servers or []
         self.max_tool_rounds = max_tool_rounds
         self.messages: list[Message] = []
 
@@ -53,10 +57,11 @@ class Agent:
         user_message = UserMessage(content=message)
         self.messages.append(user_message)
         logger.debug(
-            "agent.send user_message=%s history_size=%d tools=%s",
+            "agent.send user_message=%s history_size=%d tools=%s remote_mcp_servers=%s",
             _preview(message),
             len(self.messages),
             [tool.name for tool in self.tools],
+            [server.name for server in self.remote_mcp_servers],
         )
 
         for round_index in range(self.max_tool_rounds):
@@ -111,11 +116,14 @@ class Agent:
         Returns:
             Normalized model response.
         """
-        return self.model.send(
-            messages=self.messages,
-            system_prompt=self.system_prompt,
-            tools=self.tools,
-        )
+        model_request = {
+            "messages": self.messages,
+            "system_prompt": self.system_prompt,
+            "tools": self.tools,
+        }
+        if self.remote_mcp_servers:
+            model_request["remote_mcp_servers"] = self.remote_mcp_servers
+        return self.model.send(**model_request)
 
     def _call_tool(self, name: str, arguments: dict) -> str:
         """Execute a registered tool by name.

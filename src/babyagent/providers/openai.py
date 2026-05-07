@@ -1,5 +1,6 @@
 import json
 from babyagent.dataclasses import AssistantMessage, Message, ModelResponse, ToolCall, ToolResult
+from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
 from babyagent.tools import ToolDefinition
 
@@ -42,6 +43,7 @@ class OpenAIModel(ModelBase):
         messages: list[Message],
         system_prompt: str | None,
         tools: list[ToolDefinition],
+        remote_mcp_servers: list[RemoteMCPServer],
     ) -> dict:
         """Build an OpenAI Responses API request.
 
@@ -49,6 +51,7 @@ class OpenAIModel(ModelBase):
             messages: Conversation history to serialize.
             system_prompt: Optional system instruction.
             tools: Tool definitions available for this request.
+            remote_mcp_servers: Remote MCP servers available for this request.
 
         Returns:
             Request dictionary for ``client.responses.create``.
@@ -64,8 +67,12 @@ class OpenAIModel(ModelBase):
             "model": self.model,
             "input": input_messages,
         }
-        if tools:
-            request["tools"] = self._format_tools(tools)
+        provider_tools = [
+            *self._format_tools(tools),
+            *self._format_remote_mcp_servers(remote_mcp_servers),
+        ]
+        if provider_tools:
+            request["tools"] = provider_tools
         return request
 
     def _send_request(self, request: dict):
@@ -149,6 +156,28 @@ class OpenAIModel(ModelBase):
                 "parameters": tool.parameters,
             }
             for tool in tools
+        ]
+
+    def _format_remote_mcp_servers(
+        self,
+        remote_mcp_servers: list[RemoteMCPServer],
+    ) -> list[dict[str, object]]:
+        """Format remote MCP servers for the OpenAI Responses API.
+
+        Args:
+            remote_mcp_servers: Remote MCP servers to expose to OpenAI.
+
+        Returns:
+            OpenAI MCP tool definitions.
+        """
+        return [
+            {
+                "type": "mcp",
+                "server_label": server.name,
+                "server_url": server.url,
+                "require_approval": "never",
+            }
+            for server in remote_mcp_servers
         ]
 
     def _parse_tool_calls(self, output: list[object]) -> list[ToolCall]:

@@ -1,4 +1,5 @@
 from babyagent.dataclasses import AssistantMessage, Message, ModelResponse, ToolCall, ToolResult
+from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
 from babyagent.tools import ToolDefinition
 
@@ -44,6 +45,7 @@ class AnthropicModel(ModelBase):
         messages: list[Message],
         system_prompt: str | None,
         tools: list[ToolDefinition],
+        remote_mcp_servers: list[RemoteMCPServer],
     ) -> dict:
         """Build an Anthropic Messages API request.
 
@@ -51,6 +53,7 @@ class AnthropicModel(ModelBase):
             messages: Conversation history to serialize.
             system_prompt: Optional system instruction.
             tools: Tool definitions available for this request.
+            remote_mcp_servers: Remote MCP servers available for this request.
 
         Returns:
             Request dictionary for ``client.messages.create``.
@@ -64,6 +67,8 @@ class AnthropicModel(ModelBase):
             request["system"] = system_prompt
         if tools:
             request["tools"] = self._format_tools(tools)
+        if remote_mcp_servers:
+            request["mcp_servers"] = self._format_remote_mcp_servers(remote_mcp_servers)
         return request
 
     def _send_request(self, request: dict):
@@ -75,6 +80,11 @@ class AnthropicModel(ModelBase):
         Returns:
             Raw Anthropic message response.
         """
+        if "mcp_servers" in request:
+            return self.client.beta.messages.create(
+                **request,
+                betas=["mcp-client-2025-04-04"],
+            )
         return self.client.messages.create(**request)
 
     def _parse_response(self, response) -> ModelResponse:
@@ -160,6 +170,27 @@ class AnthropicModel(ModelBase):
                 "input_schema": tool.parameters,
             }
             for tool in tools
+        ]
+
+    def _format_remote_mcp_servers(
+        self,
+        remote_mcp_servers: list[RemoteMCPServer],
+    ) -> list[dict[str, object]]:
+        """Format remote MCP servers for Anthropic.
+
+        Args:
+            remote_mcp_servers: Remote MCP servers to expose to Anthropic.
+
+        Returns:
+            Anthropic MCP server definitions.
+        """
+        return [
+            {
+                "type": "url",
+                "url": server.url,
+                "name": server.name,
+            }
+            for server in remote_mcp_servers
         ]
 
     def _parse_tool_calls(self, content: list[object]) -> list[ToolCall]:

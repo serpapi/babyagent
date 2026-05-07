@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 
 from babyagent.dataclasses import Message, ModelResponse
+from babyagent.mcp import RemoteMCPServer
 from babyagent.tools import ToolDefinition
 
 
@@ -12,6 +13,7 @@ class ModelBase(ABC):
         messages: list[Message],
         system_prompt: str | None = None,
         tools: list[ToolDefinition] | None = None,
+        remote_mcp_servers: list[RemoteMCPServer] | None = None,
     ) -> ModelResponse:
         """Build, send, and parse a provider request.
 
@@ -19,6 +21,7 @@ class ModelBase(ABC):
             messages: Conversation history to send to the provider.
             system_prompt: Optional system instruction for the provider request.
             tools: Tool definitions available for the current request.
+            remote_mcp_servers: Remote MCP servers available for the current request.
 
         Returns:
             Normalized model response.
@@ -27,6 +30,7 @@ class ModelBase(ABC):
             messages=messages,
             system_prompt=system_prompt,
             tools=tools or [],
+            remote_mcp_servers=remote_mcp_servers or [],
         )
         response = self._send_request(request)
         return self._parse_response(response)
@@ -37,6 +41,7 @@ class ModelBase(ABC):
         messages: list[Message],
         system_prompt: str | None,
         tools: list[ToolDefinition],
+        remote_mcp_servers: list[RemoteMCPServer],
     ) -> dict:
         """Build a provider-specific request payload.
 
@@ -44,6 +49,7 @@ class ModelBase(ABC):
             messages: Conversation history to serialize.
             system_prompt: Optional system instruction.
             tools: Tool definitions available for the request.
+            remote_mcp_servers: Remote MCP servers available for the request.
 
         Returns:
             Provider-specific request dictionary.
