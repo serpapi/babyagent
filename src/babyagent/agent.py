@@ -77,6 +77,17 @@ class Agent:
                 _preview(response.text),
                 [tool_call.name for tool_call in response.tool_calls],
             )
+            for mcp_event in response.mcp_events:
+                logger.debug(
+                    "agent.mcp_event type=%s server=%s tool=%s tools=%s status=%s output=%s error=%s",
+                    mcp_event.type,
+                    mcp_event.server_name,
+                    mcp_event.tool_name,
+                    mcp_event.tool_names,
+                    mcp_event.status,
+                    _preview(mcp_event.output),
+                    _preview(mcp_event.error),
+                )
             assistant_message = AssistantMessage(
                 content=response.text,
                 tool_calls=response.tool_calls,
@@ -138,6 +149,12 @@ class Agent:
         for definition in self.tools:
             if definition.name == name:
                 return definition.call(arguments)
+
+        provider_tool_caller = getattr(self.model, "call_provider_tool", None)
+        if provider_tool_caller is not None:
+            provider_result = provider_tool_caller(name, arguments)
+            if provider_result is not None:
+                return provider_result
 
         return f'{{"error": "Unknown tool: {name}"}}'
 

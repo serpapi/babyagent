@@ -1,4 +1,11 @@
-from babyagent.dataclasses import AssistantMessage, Message, ModelResponse, ToolCall, ToolResult
+from babyagent.dataclasses import (
+    AssistantMessage,
+    MCPEvent,
+    Message,
+    ModelResponse,
+    ToolCall,
+    ToolResult,
+)
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
 from babyagent.tools import ToolDefinition
@@ -99,6 +106,7 @@ class AnthropicModel(ModelBase):
         return ModelResponse(
             text=self._parse_text(response.content),
             tool_calls=self._parse_tool_calls(response.content),
+            mcp_events=self._parse_mcp_events(response.content),
         )
 
     def _format_messages(self, messages: list[Message]) -> list[dict[str, object]]:
@@ -215,6 +223,56 @@ class AnthropicModel(ModelBase):
                 )
             )
         return tool_calls
+
+    def _parse_mcp_events(self, content: list[object]) -> list[MCPEvent]:
+        """Parse Anthropic remote MCP content blocks.
+
+        Args:
+            content: Anthropic response content blocks.
+
+        Returns:
+            Remote MCP events returned by Anthropic.
+        """
+        mcp_events = []
+        for block in content:
+            if block.type == "mcp_tool_use":
+                mcp_events.append(
+                    MCPEvent(
+                        type=block.type,
+                        id=block.id,
+                        server_name=block.server_name,
+                        tool_name=block.name,
+                        arguments=block.input,
+                    )
+                )
+                continue
+
+            if block.type == "mcp_tool_result":
+                mcp_events.append(
+                    MCPEvent(
+                        type=block.type,
+                        id=block.tool_use_id,
+                        output=self._parse_mcp_result_text(block.content),
+                        error="true" if block.is_error else None,
+                    )
+                )
+
+        return mcp_events
+
+    def _parse_mcp_result_text(self, content: list[object]) -> str:
+        """Extract text from Anthropic MCP tool result content.
+
+        Args:
+            content: MCP tool result content blocks.
+
+        Returns:
+            Joined text content.
+        """
+        chunks = []
+        for block in content:
+            if block.type == "text":
+                chunks.append(block.text)
+        return "\n".join(chunk for chunk in chunks if chunk)
 
     def _parse_text(self, content: list[object]) -> str:
         """Extract text from Anthropic content blocks.

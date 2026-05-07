@@ -1,12 +1,12 @@
-import logging
 import os
 
 from babyagent import Agent, RemoteMCPServer
 from babyagent.providers import AnthropicModel, OpenAIModel
+from debug_logging import configure_debug_logging
 from dotenv import load_dotenv
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+configure_debug_logging()
 
 SHOPPING_SYSTEM_PROMPT = (
     "You are a shopping assistant for shopping and product price research. "
@@ -26,8 +26,8 @@ def main():
         url=f"https://mcp.serpapi.com/{serp_api_key}/mcp",
     )
 
-    # model = OpenAIModel(model=os.getenv("OPENAI_MODEL", "gpt-5.4"))
-    model = AnthropicModel(model=os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6"))
+    model = OpenAIModel(model=os.getenv("OPENAI_MODEL", "gpt-5.4"))
+    # model = AnthropicModel(model=os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6"))
 
     agent = Agent(
         model=model,

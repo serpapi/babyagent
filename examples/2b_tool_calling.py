@@ -1,14 +1,14 @@
 import json
-import logging
 import os
 
 import requests
 from babyagent import Agent, tool
 from babyagent.providers import AnthropicModel, OllamaModel, OpenAIModel
+from debug_logging import configure_debug_logging
 from dotenv import load_dotenv
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+configure_debug_logging()
 
 
 @tool(
@@ -50,9 +50,9 @@ def web_fetch(url: str) -> str:
 
 
 def main():
-    model = OpenAIModel(model=os.getenv("OPENAI_MODEL", "gpt-5.4-mini"))
+    # model = OpenAIModel(model=os.getenv("OPENAI_MODEL", "gpt-5.4-mini"))
     # model = AnthropicModel(model=os.getenv("ANTHROPIC_MODEL", "claude-haiku-4-5"))
-    # model = OllamaModel(model=os.getenv("OLLAMA_MODEL", "gemma4:e4b"))
+    model = OllamaModel(model=os.getenv("OLLAMA_MODEL", "gemma4:e4b"))
 
     agent = Agent(
         model=model,

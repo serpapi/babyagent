@@ -1,12 +1,12 @@
-import logging
 import os
 
 from babyagent import Agent
 from babyagent.providers import AnthropicModel, OllamaModel, OpenAIModel
+from debug_logging import configure_debug_logging
 from dotenv import load_dotenv
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+configure_debug_logging()
 
 SHOPPING_SYSTEM_PROMPT = (
     "You are a shopping assistant for shopping and product price research. "
@@ -41,4 +41,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

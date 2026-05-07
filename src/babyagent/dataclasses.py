@@ -40,11 +40,26 @@ class ToolCall(BaseModel):
     arguments: dict[str, Any]
 
 
+class MCPEvent(BaseModel):
+    """Remote MCP activity returned by a provider response."""
+
+    type: str
+    id: str | None = None
+    server_name: str | None = None
+    tool_name: str | None = None
+    tool_names: list[str] = Field(default_factory=list)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    output: str | None = None
+    status: str | None = None
+    error: str | None = None
+
+
 class ModelResponse(BaseModel):
     """Normalized response returned by a model provider."""
 
     text: str
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    mcp_events: list[MCPEvent] = Field(default_factory=list)
 
 
 Message = UserMessage | AssistantMessage | ToolResult

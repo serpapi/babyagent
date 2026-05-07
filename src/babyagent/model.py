@@ -35,6 +35,18 @@ class ModelBase(ABC):
         response = self._send_request(request)
         return self._parse_response(response)
 
+    def call_provider_tool(self, name: str, arguments: dict) -> str | None:
+        """Call a tool owned by the model provider.
+
+        Args:
+            name: Tool name requested by the model.
+            arguments: JSON-style arguments supplied by the model.
+
+        Returns:
+            Tool result if the provider owns the tool, otherwise None.
+        """
+        return None
+
     @abstractmethod
     def _build_request(
         self,

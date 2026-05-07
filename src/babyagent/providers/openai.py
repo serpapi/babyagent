@@ -1,5 +1,12 @@
 import json
-from babyagent.dataclasses import AssistantMessage, Message, ModelResponse, ToolCall, ToolResult
+from babyagent.dataclasses import (
+    AssistantMessage,
+    MCPEvent,
+    Message,
+    ModelResponse,
+    ToolCall,
+    ToolResult,
+)
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
 from babyagent.tools import ToolDefinition
@@ -98,6 +105,7 @@ class OpenAIModel(ModelBase):
         return ModelResponse(
             text=response.output_text,
             tool_calls=self._parse_tool_calls(response.output),
+            mcp_events=self._parse_mcp_events(response.output),
         )
 
     def _format_messages(self, messages: list[Message]) -> list[dict[str, object]]:
@@ -206,3 +214,46 @@ class OpenAIModel(ModelBase):
                 )
             )
         return tool_calls
+
+    def _parse_mcp_events(self, output: list[object]) -> list[MCPEvent]:
+        """Parse OpenAI remote MCP output items.
+
+        Args:
+            output: OpenAI response output items.
+
+        Returns:
+            Remote MCP events returned by OpenAI.
+        """
+        mcp_events = []
+        for item in output:
+            if item.type == "mcp_list_tools":
+                mcp_events.append(
+                    MCPEvent(
+                        type=item.type,
+                        id=item.id,
+                        server_name=item.server_label,
+                        tool_names=[tool.name for tool in item.tools],
+                        error=str(item.error) if item.error is not None else None,
+                    )
+                )
+                continue
+
+            if item.type == "mcp_call":
+                arguments = item.arguments or "{}"
+                if isinstance(arguments, str):
+                    arguments = json.loads(arguments)
+
+                mcp_events.append(
+                    MCPEvent(
+                        type=item.type,
+                        id=item.id,
+                        server_name=item.server_label,
+                        tool_name=item.name,
+                        arguments=arguments,
+                        output=item.output,
+                        status=item.status,
+                        error=str(item.error) if item.error is not None else None,
+                    )
+                )
+
+        return mcp_events

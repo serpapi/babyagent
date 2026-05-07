@@ -1,12 +1,12 @@
-import logging
 import os
 
 from babyagent import Agent
 from babyagent.providers import AnthropicModel
+from debug_logging import configure_debug_logging
 from dotenv import load_dotenv
 
 load_dotenv()
-logging.basicConfig(level=logging.DEBUG)
+configure_debug_logging()
 
 SYSTEM_PROMPT = (
     "Your name is pybot. Keep responses short. "
