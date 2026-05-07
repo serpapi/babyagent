@@ -9,6 +9,8 @@ from babyagent.tools import ToolDefinition
 class ModelBase(ABC):
     """Base template for provider-backed model implementations."""
 
+    supports_native_skills = False
+
     def send(
         self,
         messages: list[Message],

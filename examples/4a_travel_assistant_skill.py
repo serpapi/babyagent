@@ -1,3 +1,4 @@
+# Install SerpApi CLI (https://github.com/serpapi/serpapi-cli) and run `serpapi login` before running
 import os
 from pathlib import Path
 

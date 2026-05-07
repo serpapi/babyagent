@@ -19,6 +19,8 @@ from babyagent.tools import ToolDefinition
 class OpenAIModel(ModelBase):
     """OpenAI Responses API provider."""
 
+    supports_native_skills = True
+
     def __init__(
         self,
         model: str = "gpt-5-mini",

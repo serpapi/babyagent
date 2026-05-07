@@ -15,7 +15,12 @@ from babyagent.dataclasses import (
 )
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
-from babyagent.skills import Skill
+from babyagent.skills import (
+    Skill,
+    append_skill_prompt,
+    build_get_skill_tool,
+    load_skill_files,
+)
 
 logger = logging.getLogger(__name__)
 LOG_PREVIEW_LENGTH = 300
@@ -48,6 +53,11 @@ class Agent:
         self.tools = [function.babyagent_tool for function in tools or []]
         self.remote_mcp_servers = remote_mcp_servers or []
         self.skills = skills or []
+        if self.skills and not getattr(self.model, "supports_native_skills", False):
+            skill_files = load_skill_files(self.skills)
+            self.system_prompt = append_skill_prompt(self.system_prompt, skill_files)
+            self.tools.append(build_get_skill_tool(skill_files))
+            self.skills = []
         self.max_tool_rounds = max_tool_rounds
         self.messages: list[Message] = []
 
