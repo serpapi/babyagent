@@ -8,6 +8,7 @@ from babyagent.dataclasses import (
 )
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
+from babyagent.skills import Skill
 from babyagent.tools import ToolDefinition
 
 
@@ -53,6 +54,7 @@ class AnthropicModel(ModelBase):
         system_prompt: str | None,
         tools: list[ToolDefinition],
         remote_mcp_servers: list[RemoteMCPServer],
+        skills: list[Skill],
     ) -> dict:
         """Build an Anthropic Messages API request.
 
@@ -61,10 +63,14 @@ class AnthropicModel(ModelBase):
             system_prompt: Optional system instruction.
             tools: Tool definitions available for this request.
             remote_mcp_servers: Remote MCP servers available for this request.
+            skills: Local skill folders available for this request.
 
         Returns:
             Request dictionary for ``client.messages.create``.
         """
+        if skills:
+            raise NotImplementedError("AnthropicModel does not support skills yet.")
+
         request = {
             "model": self.model,
             "max_tokens": self.max_tokens,

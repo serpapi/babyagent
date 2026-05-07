@@ -1,15 +1,21 @@
 import logging
+import shlex
+import subprocess
 from typing import Any, Callable
 
 from babyagent.dataclasses import (
     AssistantMessage,
     Message,
     ModelResponse,
+    ShellCall,
+    ShellOutput,
+    ShellResult,
     ToolResult,
     UserMessage,
 )
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
+from babyagent.skills import Skill
 
 logger = logging.getLogger(__name__)
 LOG_PREVIEW_LENGTH = 300
@@ -24,6 +30,7 @@ class Agent:
         system_prompt: str | None = None,
         tools: list[Callable[..., Any]] | None = None,
         remote_mcp_servers: list[RemoteMCPServer] | None = None,
+        skills: list[Skill] | None = None,
         max_tool_rounds: int = 8,
     ):
         """Initialize an agent.
@@ -33,12 +40,14 @@ class Agent:
             system_prompt: Optional system instruction sent with each model call.
             tools: Decorated tool functions available to the model.
             remote_mcp_servers: Remote MCP servers available to the model.
+            skills: Local skill folders available to the model.
             max_tool_rounds: Maximum number of tool-call rounds before failing.
         """
         self.model = model
         self.system_prompt = system_prompt
         self.tools = [function.babyagent_tool for function in tools or []]
         self.remote_mcp_servers = remote_mcp_servers or []
+        self.skills = skills or []
         self.max_tool_rounds = max_tool_rounds
         self.messages: list[Message] = []
 
@@ -57,11 +66,12 @@ class Agent:
         user_message = UserMessage(content=message)
         self.messages.append(user_message)
         logger.debug(
-            "agent.send user_message=%s history_size=%d tools=%s remote_mcp_servers=%s",
+            "agent.send user_message=%s history_size=%d tools=%s remote_mcp_servers=%s skills=%s",
             _preview(message),
             len(self.messages),
             [tool.name for tool in self.tools],
             [server.name for server in self.remote_mcp_servers],
+            [skill.name for skill in self.skills],
         )
 
         for round_index in range(self.max_tool_rounds):
@@ -72,10 +82,11 @@ class Agent:
             )
             response = self._send_to_model()
             logger.debug(
-                "agent.model_response round=%d text=%s tool_calls=%s",
+                "agent.model_response round=%d text=%s tool_calls=%s shell_calls=%s",
                 round_index + 1,
                 _preview(response.text),
                 [tool_call.name for tool_call in response.tool_calls],
+                [shell_call.call_id for shell_call in response.shell_calls],
             )
             for mcp_event in response.mcp_events:
                 logger.debug(
@@ -91,10 +102,11 @@ class Agent:
             assistant_message = AssistantMessage(
                 content=response.text,
                 tool_calls=response.tool_calls,
+                shell_calls=response.shell_calls,
             )
             self.messages.append(assistant_message)
 
-            if not response.tool_calls:
+            if not response.tool_calls and not response.shell_calls:
                 return response
 
             for tool_call in response.tool_calls:
@@ -119,6 +131,21 @@ class Agent:
                     )
                 )
 
+            for shell_call in response.shell_calls:
+                logger.debug(
+                    "agent.shell_call id=%s commands=%s timeout_ms=%s",
+                    shell_call.call_id,
+                    _preview(shell_call.commands),
+                    shell_call.timeout_ms,
+                )
+                shell_result = self._run_shell_call(shell_call)
+                logger.debug(
+                    "agent.shell_result id=%s outputs=%s",
+                    shell_call.call_id,
+                    _preview(shell_result.outputs),
+                )
+                self.messages.append(shell_result)
+
         raise RuntimeError("Tool loop reached max_tool_rounds without a final response.")
 
     def _send_to_model(self) -> ModelResponse:
@@ -134,6 +161,8 @@ class Agent:
         }
         if self.remote_mcp_servers:
             model_request["remote_mcp_servers"] = self.remote_mcp_servers
+        if self.skills:
+            model_request["skills"] = self.skills
         return self.model.send(**model_request)
 
     def _call_tool(self, name: str, arguments: dict) -> str:
@@ -157,6 +186,68 @@ class Agent:
                 return provider_result
 
         return f'{{"error": "Unknown tool: {name}"}}'
+
+    def _run_shell_call(self, shell_call: ShellCall) -> ShellResult:
+        """Execute commands from a shell call.
+
+        Args:
+            shell_call: Shell call requested by the model.
+
+        Returns:
+            Shell result message for the next model request.
+        """
+        outputs = [
+            self._run_shell_command(command, shell_call.timeout_ms)
+            for command in shell_call.commands
+        ]
+        return ShellResult(
+            call_id=shell_call.call_id,
+            outputs=outputs,
+            max_output_length=shell_call.max_output_length,
+        )
+
+    def _run_shell_command(
+        self,
+        command: list[str] | str,
+        timeout_ms: int | None,
+    ) -> ShellOutput:
+        """Execute one shell command.
+
+        Args:
+            command: Command as argv list or shell-style string.
+            timeout_ms: Optional timeout in milliseconds.
+
+        Returns:
+            Captured shell output.
+        """
+        argv = command if isinstance(command, list) else shlex.split(command)
+        timeout = timeout_ms / 1000 if timeout_ms is not None else None
+        try:
+            result = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            return ShellOutput(
+                stdout=exc.stdout or "",
+                stderr=exc.stderr or "",
+                timed_out=True,
+            )
+        except Exception as exc:
+            return ShellOutput(
+                stdout="",
+                stderr=str(exc),
+                exit_code=1,
+            )
+
+        return ShellOutput(
+            stdout=result.stdout,
+            stderr=result.stderr,
+            exit_code=result.returncode,
+        )
 
 
 def _preview(value: object, max_length: int = LOG_PREVIEW_LENGTH) -> str:

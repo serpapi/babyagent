@@ -6,6 +6,7 @@ import re
 from babyagent.dataclasses import AssistantMessage, Message, ModelResponse, ToolCall, ToolResult
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
+from babyagent.skills import Skill
 from babyagent.tools import ToolDefinition
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,7 @@ class OllamaModel(ModelBase):
         system_prompt: str | None,
         tools: list[ToolDefinition],
         remote_mcp_servers: list[RemoteMCPServer],
+        skills: list[Skill],
     ) -> dict:
         """Build an Ollama chat request.
 
@@ -64,10 +66,14 @@ class OllamaModel(ModelBase):
             system_prompt: Optional system instruction.
             tools: Tool definitions available for this request.
             remote_mcp_servers: Remote MCP servers available for this request.
+            skills: Local skill folders available for this request.
 
         Returns:
             Request dictionary for ``client.chat``.
         """
+        if skills:
+            raise NotImplementedError("OllamaModel does not support skills yet.")
+
         input_messages = self._format_messages(messages, system_prompt)
         request = {
             "model": self.model,

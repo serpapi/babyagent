@@ -4,11 +4,15 @@ from babyagent.dataclasses import (
     MCPEvent,
     Message,
     ModelResponse,
+    ShellCall,
+    ShellOutput,
+    ShellResult,
     ToolCall,
     ToolResult,
 )
 from babyagent.mcp import RemoteMCPServer
 from babyagent.model import ModelBase
+from babyagent.skills import Skill
 from babyagent.tools import ToolDefinition
 
 
@@ -51,6 +55,7 @@ class OpenAIModel(ModelBase):
         system_prompt: str | None,
         tools: list[ToolDefinition],
         remote_mcp_servers: list[RemoteMCPServer],
+        skills: list[Skill],
     ) -> dict:
         """Build an OpenAI Responses API request.
 
@@ -59,6 +64,7 @@ class OpenAIModel(ModelBase):
             system_prompt: Optional system instruction.
             tools: Tool definitions available for this request.
             remote_mcp_servers: Remote MCP servers available for this request.
+            skills: Local skill folders available for this request.
 
         Returns:
             Request dictionary for ``client.responses.create``.
@@ -77,6 +83,7 @@ class OpenAIModel(ModelBase):
         provider_tools = [
             *self._format_tools(tools),
             *self._format_remote_mcp_servers(remote_mcp_servers),
+            *self._format_skills(skills),
         ]
         if provider_tools:
             request["tools"] = provider_tools
@@ -105,6 +112,7 @@ class OpenAIModel(ModelBase):
         return ModelResponse(
             text=response.output_text,
             tool_calls=self._parse_tool_calls(response.output),
+            shell_calls=self._parse_shell_calls(response.output),
             mcp_events=self._parse_mcp_events(response.output),
         )
 
@@ -119,6 +127,20 @@ class OpenAIModel(ModelBase):
         """
         input_items = []
         for message in messages:
+            if isinstance(message, ShellResult):
+                item = {
+                    "type": "shell_call_output",
+                    "call_id": message.call_id,
+                    "output": [
+                        self._format_shell_output(output)
+                        for output in message.outputs
+                    ],
+                }
+                if message.max_output_length is not None:
+                    item["max_output_length"] = message.max_output_length
+                input_items.append(item)
+                continue
+
             if isinstance(message, ToolResult):
                 input_items.append(
                     {
@@ -143,9 +165,65 @@ class OpenAIModel(ModelBase):
                     )
                 continue
 
+            if isinstance(message, AssistantMessage) and message.shell_calls:
+                if message.content:
+                    input_items.append({"role": "assistant", "content": message.content})
+                for shell_call in message.shell_calls:
+                    input_items.append(self._format_shell_call(shell_call))
+                continue
+
             input_items.append({"role": message.role, "content": message.content})
 
         return input_items
+
+    def _format_shell_call(self, shell_call: ShellCall) -> dict[str, object]:
+        """Format a shell call as an OpenAI Responses input item.
+
+        Args:
+            shell_call: Shell call to serialize.
+
+        Returns:
+            OpenAI shell call input item.
+        """
+        action = {"commands": shell_call.commands}
+        if shell_call.timeout_ms is not None:
+            action["timeout_ms"] = shell_call.timeout_ms
+        if shell_call.max_output_length is not None:
+            action["max_output_length"] = shell_call.max_output_length
+
+        item = {
+            "type": "shell_call",
+            "call_id": shell_call.call_id,
+            "action": action,
+        }
+        if shell_call.id is not None:
+            item["id"] = shell_call.id
+        if shell_call.status is not None:
+            item["status"] = shell_call.status
+        return item
+
+    def _format_shell_output(self, output: ShellOutput) -> dict[str, object]:
+        """Format shell command output for OpenAI.
+
+        Args:
+            output: Shell command output.
+
+        Returns:
+            OpenAI shell output chunk.
+        """
+        if output.timed_out:
+            outcome = {"type": "timeout"}
+        else:
+            outcome = {
+                "type": "exit",
+                "exit_code": output.exit_code if output.exit_code is not None else 1,
+            }
+
+        return {
+            "stdout": output.stdout,
+            "stderr": output.stderr,
+            "outcome": outcome,
+        }
 
     def _format_tools(self, tools: list[ToolDefinition]) -> list[dict[str, object]]:
         """Format tool definitions for OpenAI function calling.
@@ -188,6 +266,35 @@ class OpenAIModel(ModelBase):
             for server in remote_mcp_servers
         ]
 
+    def _format_skills(self, skills: list[Skill]) -> list[dict[str, object]]:
+        """Format local skills for the OpenAI shell tool.
+
+        Args:
+            skills: Local skill folders to expose to OpenAI.
+
+        Returns:
+            OpenAI shell tool definition, or an empty list when no skills exist.
+        """
+        if not skills:
+            return []
+
+        return [
+            {
+                "type": "shell",
+                "environment": {
+                    "type": "local",
+                    "skills": [
+                        {
+                            "name": skill.name,
+                            "description": skill.description,
+                            "path": skill.path,
+                        }
+                        for skill in skills
+                    ],
+                },
+            }
+        ]
+
     def _parse_tool_calls(self, output: list[object]) -> list[ToolCall]:
         """Parse OpenAI function call output items.
 
@@ -214,6 +321,33 @@ class OpenAIModel(ModelBase):
                 )
             )
         return tool_calls
+
+    def _parse_shell_calls(self, output: list[object]) -> list[ShellCall]:
+        """Parse OpenAI shell call output items.
+
+        Args:
+            output: OpenAI response output items.
+
+        Returns:
+            Shell calls requested by the model.
+        """
+        shell_calls = []
+        for item in output:
+            if item.type != "shell_call":
+                continue
+
+            action = item.action
+            shell_calls.append(
+                ShellCall(
+                    id=item.id,
+                    call_id=item.call_id,
+                    commands=action.commands,
+                    timeout_ms=action.timeout_ms,
+                    max_output_length=action.max_output_length,
+                    status=item.status,
+                )
+            )
+        return shell_calls
 
     def _parse_mcp_events(self, output: list[object]) -> list[MCPEvent]:
         """Parse OpenAI remote MCP output items.

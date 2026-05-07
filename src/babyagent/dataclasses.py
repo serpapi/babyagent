@@ -20,6 +20,7 @@ class AssistantMessage(BaseModel):
     role: Literal["assistant"] = "assistant"
     content: str = ""
     tool_calls: list["ToolCall"] = Field(default_factory=list)
+    shell_calls: list["ShellCall"] = Field(default_factory=list)
 
 
 class ToolResult(BaseModel):
@@ -38,6 +39,35 @@ class ToolCall(BaseModel):
     id: str
     name: str
     arguments: dict[str, Any]
+
+
+class ShellCall(BaseModel):
+    """A model request to run shell commands."""
+
+    call_id: str
+    commands: list[list[str] | str]
+    id: str | None = None
+    timeout_ms: int | None = None
+    max_output_length: int | None = None
+    status: str | None = None
+
+
+class ShellOutput(BaseModel):
+    """Output from one shell command."""
+
+    stdout: str
+    stderr: str
+    exit_code: int | None = None
+    timed_out: bool = False
+
+
+class ShellResult(BaseModel):
+    """Result message produced by executing a shell call."""
+
+    role: Literal["shell"] = "shell"
+    call_id: str
+    outputs: list[ShellOutput] = Field(default_factory=list)
+    max_output_length: int | None = None
 
 
 class MCPEvent(BaseModel):
@@ -59,7 +89,8 @@ class ModelResponse(BaseModel):
 
     text: str
     tool_calls: list[ToolCall] = Field(default_factory=list)
+    shell_calls: list[ShellCall] = Field(default_factory=list)
     mcp_events: list[MCPEvent] = Field(default_factory=list)
 
 
-Message = UserMessage | AssistantMessage | ToolResult
+Message = UserMessage | AssistantMessage | ToolResult | ShellResult
